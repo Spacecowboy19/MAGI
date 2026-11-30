@@ -1,0 +1,438 @@
+/* ═══════════════════════════════════════════════════════════
+   MAGI SYSTEM — メインUIロジック
+   起動シーケンス → 三賢者レンダリング → 合議フロー → 多数決表示
+   ═══════════════════════════════════════════════════════════ */
+
+import { NODES, classifyVote } from './personas.js';
+import { loadConfig, saveConfig, deliberate, testConnection } from './api.js';
+
+const $ = (sel) => document.querySelector(sel);
+
+/* ═══════════════════════════ 音声合成 ═══════════════════════════ */
+const AudioSys = {
+  ctx: null,
+  init() {
+    if (!this.ctx) {
+      try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { /* no audio */ }
+    }
+    if (this.ctx?.state === 'suspended') this.ctx.resume();
+  },
+  beep(freq = 880, dur = 0.06, type = 'square', gain = 0.04) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type; osc.frequency.value = freq;
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g).connect(this.ctx.destination);
+    osc.start(t); osc.stop(t + dur + 0.02);
+  },
+  key()      { this.beep(1200, 0.03, 'square', 0.02); },
+  chime(f)   { this.beep(f, 0.25, 'sine', 0.06); this.beep(f * 2, 0.18, 'sine', 0.02); },
+  approve()  { [523, 659, 784].forEach((f, i) => setTimeout(() => this.beep(f, 0.3, 'sine', 0.06), i * 90)); },
+  reject()   { [440, 415, 440, 415].forEach((f, i) => setTimeout(() => this.beep(f, 0.22, 'square', 0.05), i * 160)); },
+  boot()     { [220, 330, 440, 660].forEach((f, i) => setTimeout(() => this.beep(f, 0.15, 'sine', 0.04), i * 120)); },
+};
+
+/* ═══════════════════════ 六角形エンブレム ═══════════════════════ */
+function hexSVG(size, num) {
+  const pts = [];
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI / 3 * i - Math.PI / 2;
+    pts.push(`${(size / 2 + size / 2 * 0.86 * Math.cos(a)).toFixed(1)},${(size / 2 + size / 2 * 0.86 * Math.sin(a)).toFixed(1)}`);
+  }
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+    <polygon points="${pts.join(' ')}" fill="none" stroke="var(--amber)" stroke-width="1.5"/>
+    <polygon points="${pts.join(' ')}" fill="rgba(255,176,0,.07)" stroke="none" transform="translate(${size/2},${size/2}) scale(.72) translate(-${size/2},-${size/2})"/>
+    <text x="50%" y="50%" dy="0.36em" text-anchor="middle" fill="var(--amber)"
+      font-family="var(--mono)" font-size="${size * 0.32}" font-weight="bold">${num}</text>
+  </svg>`;
+}
+
+/* ═══════════════════════ 背景キャンバス ═══════════════════════ */
+function initHexCanvas() {
+  const cv = $('#hex-canvas');
+  const ctx = cv.getContext('2d');
+  let w, h;
+  const draw = () => {
+    w = cv.width = innerWidth;
+    h = cv.height = innerHeight;
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(255,176,0,.05)';
+    ctx.lineWidth = 1;
+    const r = 46, stepX = r * 3, stepY = r * Math.sqrt(3) / 2;
+    for (let y = 0, row = 0; y < h + r; y += stepY, row++) {
+      for (let x = (row % 2 ? stepX / 2 : 0); x < w + r; x += stepX) {
+        ctx.beginPath();
+        for (let i = 0; i <= 6; i++) {
+          const a = Math.PI / 3 * i;
+          const px = x + r * Math.cos(a), py = y + r * Math.sin(a);
+          i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+        }
+        ctx.stroke();
+      }
+    }
+  };
+  draw();
+  addEventListener('resize', draw);
+}
+
+/* ═══════════════════════ ブートシーケンス ═══════════════════════ */
+const BOOT_LINES = [
+  'NERV HEADQUARTERS — SUPER BIO-COMPUTER DIVISION',
+  'MAGI SYSTEM v2.5 起動シーケンス開始…',
+  '  > MELCHIOR-1  [科学者人格] ………… ONLINE',
+  '  > BALTHASAR-2 [母親人格]   ………… ONLINE',
+  '  > CASPAR-3    [女人格]     ………… ONLINE',
+  '人格同期率 99.99% — 三賢者合議制 稼働可能',
+  'A.D. 2015 — "God\'s in his heaven. All\'s right with the world."',
+];
+
+async function runBoot() {
+  const logEl = $('#boot-log');
+  const enterEl = $('#boot-enter');
+  let started = false;
+
+  const typeLines = async () => {
+    for (const line of BOOT_LINES) {
+      logEl.textContent += line + '\n';
+      AudioSys.key();
+      await new Promise(r => setTimeout(r, 260 + Math.random() * 240));
+    }
+    enterEl.classList.remove('hidden');
+  };
+
+  // 最初のクリックで AudioContext を解禁しつつ起動ログを流す
+  $('#boot-screen').addEventListener('click', async () => {
+    AudioSys.init();
+    if (!started) {
+      started = true;
+      AudioSys.boot();
+      await typeLines();
+      return;
+    }
+    // 2回目以降 → メイン画面へ
+    $('#boot-screen').classList.add('hidden');
+    $('#app').classList.remove('hidden');
+    $('#query-input').focus();
+  });
+}
+
+/* ═══════════════════════ 三賢者パネル生成 ═══════════════════════ */
+const nodeState = {}; // nodeId → {streamTimer, syncTimer}
+
+function renderCouncil() {
+  const council = $('#council');
+  council.innerHTML = '';
+  for (const node of NODES) {
+    const el = document.createElement('div');
+    el.className = 'node';
+    el.id = `node-${node.id}`;
+    el.innerHTML = `
+      <span class="corner-b"></span>
+      <div class="node-head">
+        <div>
+          <div class="node-name serif">${node.name}</div>
+          <div class="node-name-jp">${node.nameJp}</div>
+        </div>
+        <div class="node-code">${node.code}</div>
+      </div>
+      <div class="node-persona">
+        <div class="persona-hex">${hexSVG(40, node.order)}</div>
+        <div>
+          <div class="persona-label serif">${node.persona}</div>
+          <div class="persona-en">${node.personaEn} PERSONALITY</div>
+        </div>
+      </div>
+      <div class="node-vote-area" id="vote-${node.id}">
+        <span class="vote-idle">待　機　中</span>
+      </div>
+      <div class="node-meters">
+        <div class="meter-row">
+          <span class="meter-label">SYNC RATE</span>
+          <div class="seg-bar" id="sync-${node.id}">${'<i></i>'.repeat(20)}</div>
+          <span class="meter-val" id="syncval-${node.id}">--%</span>
+        </div>
+        <div class="meter-row">
+          <span class="meter-label">確信度</span>
+          <div class="seg-bar green" id="conf-${node.id}">${'<i></i>'.repeat(20)}</div>
+          <span class="meter-val" id="confval-${node.id}">--%</span>
+        </div>
+      </div>
+      <div class="node-stream" id="stream-${node.id}"></div>
+    `;
+    council.appendChild(el);
+  }
+}
+
+function setSegBar(id, pct) {
+  const bar = document.getElementById(id);
+  if (!bar) return;
+  const n = Math.round(pct / 100 * bar.children.length);
+  [...bar.children].forEach((seg, i) => seg.classList.toggle('on', i < n));
+}
+
+/* ═══════════════════════ データストリーム演出 ═══════════════════════ */
+const HEXCHARS = '0123456789ABCDEF';
+const KANA = 'アイウエオカキクケコサシスセソタチツテトナニヌネノ';
+function randLine(len) {
+  let s = '';
+  for (let i = 0; i < len; i++) {
+    s += Math.random() < 0.75 ? HEXCHARS[Math.random() * 16 | 0] : KANA[Math.random() * KANA.length | 0];
+  }
+  return s;
+}
+function startStream(nodeId) {
+  const el = $(`#stream-${nodeId}`);
+  stopStream(nodeId);
+  nodeState[nodeId].streamTimer = setInterval(() => {
+    el.textContent = (el.textContent + randLine(52) + '\n').split('\n').slice(-6).join('\n');
+  }, 90);
+  // 同期率をランダムに揺らす
+  nodeState[nodeId].syncTimer = setInterval(() => {
+    const v = 88 + Math.random() * 11.9;
+    setSegBar(`sync-${nodeId}`, v);
+    $(`#syncval-${nodeId}`).textContent = v.toFixed(1) + '%';
+  }, 140);
+}
+function stopStream(nodeId) {
+  clearInterval(nodeState[nodeId]?.streamTimer);
+  clearInterval(nodeState[nodeId]?.syncTimer);
+}
+
+/* ═══════════════════════ ログ出力 ═══════════════════════ */
+function log(msg, cls = '') {
+  const el = $('#log');
+  const time = new Date().toLocaleTimeString('ja-JP', { hour12: false });
+  const line = document.createElement('div');
+  line.innerHTML = `<span class="log-time">[${time}]</span> <span class="${cls}">${msg}</span>`;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+/* ═══════════════════════ 決議番号 ═══════════════════════ */
+function nextCaseNumber() {
+  const n = (Number(localStorage.getItem('magi-case-no') || 0) + 1);
+  localStorage.setItem('magi-case-no', String(n));
+  return String(n).padStart(4, '0');
+}
+
+/* ═══════════════════════ 合議フロー ═══════════════════════ */
+let deliberating = false;
+
+function resetNode(nodeId) {
+  stopStream(nodeId);
+  const node = $(`#node-${nodeId}`);
+  node.className = 'node';
+  $(`#vote-${nodeId}`).innerHTML = '<span class="vote-idle">待　機　中</span>';
+  setSegBar(`sync-${nodeId}`, 0);
+  setSegBar(`conf-${nodeId}`, 0);
+  $(`#syncval-${nodeId}`).textContent = '--%';
+  $(`#confval-${nodeId}`).textContent = '--%';
+}
+
+function revealVote(nodeId, result) {
+  const node = NODES.find(n => n.id === nodeId);
+  const el = $(`#vote-${nodeId}`);
+  const cls = classifyVote(result.vote);
+  const nodeEl = $(`#node-${nodeId}`);
+
+  nodeEl.classList.remove('active');
+  nodeEl.classList.add(cls === 'approve' ? 'vote-approve' : cls === 'reject' ? 'vote-reject' : 'vote-hold');
+
+  const kanjiCls = cls === 'approve' ? 'approve' : cls === 'reject' ? 'reject' : 'hold';
+  const small = result.vote.length > 3 ? 'style="font-size:clamp(24px,3vw,38px)"' : '';
+  el.innerHTML = `<span class="vote-kanji reveal ${kanjiCls}" ${small}>${result.vote}</span>`;
+
+  setSegBar(`conf-${nodeId}`, result.confidence);
+  $(`#confval-${nodeId}`).textContent = result.confidence + '%';
+
+  stopStream(nodeId);
+  setSegBar(`sync-${nodeId}`, 99.9);
+  $(`#syncval-${nodeId}`).textContent = '99.9%';
+
+  AudioSys.chime(node.chime);
+  log(`<span class="log-node">${node.name}</span> 投票完了 ── ${result.vote}（確信度 ${result.confidence}%）`);
+  log(`  └ ${result.reason}`, result.error ? 'log-warn' : 'log-dim');
+}
+
+function showVerdict(query, results) {
+  let approve = 0, reject = 0, hold = 0;
+  const tallyParts = [];
+  for (const node of NODES) {
+    const r = results[node.id];
+    const cls = classifyVote(r?.vote);
+    if (cls === 'approve') approve++;
+    else if (cls === 'reject') reject++;
+    else hold++;
+    tallyParts.push(`${node.name} ${r?.vote ?? '—'}`);
+  }
+  const passed = approve > reject;
+
+  const kanji = $('#verdict-kanji');
+  kanji.textContent = passed ? '可決' : '否決';
+  kanji.className = 'serif ' + (passed ? 'approved' : 'rejected');
+  $('#verdict-en').textContent = passed ? 'APPROVED' : 'REJECTED';
+  $('#verdict-tally').textContent = `${tallyParts.join(' ／ ')}  （賛${approve} - 否${reject} - 保${hold}）`;
+
+  $('#verdict-overlay').classList.remove('hidden');
+  $('#case-status').textContent = passed ? '可決 APPROVED' : '否決 REJECTED';
+
+  if (passed) AudioSys.approve(); else AudioSys.reject();
+
+  log(`多数決：${passed ? '可決' : '否決'}（賛成 ${approve} / 反対 ${reject} / 保留 ${hold}）`, passed ? '' : 'log-warn');
+
+  setTimeout(() => $('#verdict-overlay').classList.add('hidden'), 5200);
+}
+
+async function startDeliberation() {
+  const input = $('#query-input');
+  const query = input.value.trim();
+  if (!query || deliberating) return;
+
+  deliberating = true;
+  $('#btn-submit').disabled = true;
+  input.disabled = true;
+
+  const caseNo = nextCaseNumber();
+  $('#case-number').textContent = `決議番号 No.${caseNo}`;
+  $('#case-status').textContent = '審議中 DELIBERATING';
+
+  log(`決議番号 No.${caseNo} ── 議案受理`);
+  log(`議案：「${query}」`);
+  log('三賢者による審議を開始……');
+
+  const cfg = loadConfig();
+  if (cfg.mode === 'mock') log('（デモモード：模擬人格応答を使用中 — 接続設定で実LLMに切替可能）', 'log-dim');
+  else if (cfg.mode === 'proxy') log('（プロキシモード：server.mjs 経由で実LLMに接続）', 'log-dim');
+  else log('（直接モード：ブラウザから各LLM APIに接続）', 'log-dim');
+
+  // ノードを「審議中」状態へ
+  for (const node of NODES) {
+    const el = $(`#node-${node.id}`);
+    el.classList.add('active');
+    $(`#vote-${node.id}`).innerHTML = '<div class="vote-thinking"><i></i><i></i><i></i><i></i><i></i></div>';
+    startStream(node.id);
+  }
+  AudioSys.beep(660, 0.12, 'sine', 0.05);
+
+  try {
+    const results = await deliberate(query, cfg, (nodeId, result) => {
+      // 投票は到着順ではなく MAGI-01→02→03 の順で劇的に開示するため
+      // ここでは保持のみ（下で順次 reveal）
+      result._arrived = true;
+    });
+
+    // 劇的開示：01 → 02 → 03
+    for (const node of NODES) {
+      await new Promise(r => setTimeout(r, 620));
+      revealVote(node.id, results[node.id]);
+    }
+
+    await new Promise(r => setTimeout(r, 900));
+    showVerdict(query, results);
+  } catch (err) {
+    log(`システムエラー：${err.message}`, 'log-warn');
+    for (const node of NODES) stopStream(node.id);
+    $('#case-status').textContent = 'エラー ERROR';
+  } finally {
+    deliberating = false;
+    $('#btn-submit').disabled = false;
+    input.disabled = false;
+    input.focus();
+  }
+}
+
+function resetAll() {
+  for (const node of NODES) resetNode(node.id);
+  $('#verdict-overlay').classList.add('hidden');
+  $('#case-status').textContent = '待機中 STANDBY';
+  $('#query-input').value = '';
+  $('#query-input').focus();
+  AudioSys.key();
+  log('システム初期化 — 待機状態に復帰。');
+}
+
+/* ═══════════════════════ 設定モーダル ═══════════════════════ */
+function openSettings() {
+  const cfg = loadConfig();
+  document.querySelectorAll('input[name="mode"]').forEach(r => { r.checked = r.value === cfg.mode; });
+
+  const wrap = $('#node-configs');
+  wrap.innerHTML = '';
+  for (const node of NODES) {
+    const n = cfg.nodes[node.id];
+    const div = document.createElement('div');
+    div.className = 'node-cfg';
+    div.innerHTML = `
+      <div class="node-cfg-title">${node.code} ${node.name}（${node.persona}）</div>
+      <div class="cfg-row"><span>BASE URL</span><input type="text" data-node="${node.id}" data-field="baseUrl" value="${n.baseUrl}" placeholder="https://api.example.com/v1"></div>
+      <div class="cfg-row"><span>API KEY</span><input type="password" data-node="${node.id}" data-field="apiKey" value="${n.apiKey}" placeholder="sk-..."></div>
+      <div class="cfg-row"><span>MODEL</span><input type="text" data-node="${node.id}" data-field="model" value="${n.model}" placeholder="gpt-4o / deepseek-chat / qwen-max …"></div>
+    `;
+    wrap.appendChild(div);
+  }
+  $('#test-result').textContent = '';
+  $('#settings-modal').classList.remove('hidden');
+}
+
+function saveSettings() {
+  const cfg = loadConfig();
+  cfg.mode = document.querySelector('input[name="mode"]:checked')?.value || 'mock';
+  document.querySelectorAll('#node-configs input').forEach(inp => {
+    cfg.nodes[inp.dataset.node][inp.dataset.field] = inp.value.trim();
+  });
+  saveConfig(cfg);
+  $('#settings-modal').classList.add('hidden');
+  log('接続設定を保存しました。');
+  AudioSys.chime(659);
+}
+
+/* ═══════════════════════ 時計 ═══════════════════════ */
+function startClock() {
+  const tick = () => {
+    $('#clock').textContent = new Date().toLocaleTimeString('ja-JP', { hour12: false });
+  };
+  tick();
+  setInterval(tick, 1000);
+}
+
+/* ═══════════════════════ 初期化 ═══════════════════════ */
+function init() {
+  $('#top-emblem').innerHTML = hexSVG(44, 'M');
+  initHexCanvas();
+  renderCouncil();
+  runBoot();
+  startClock();
+
+  for (const node of NODES) nodeState[node.id] = {};
+
+  $('#btn-submit').addEventListener('click', startDeliberation);
+  $('#btn-reset').addEventListener('click', resetAll);
+  $('#btn-settings').addEventListener('click', openSettings);
+  $('#btn-close-settings').addEventListener('click', () => $('#settings-modal').classList.add('hidden'));
+  $('#btn-save-settings').addEventListener('click', saveSettings);
+  $('#btn-test-conn').addEventListener('click', async () => {
+    $('#test-result').textContent = '疎通試験中……';
+    const cfg = loadConfig();
+    cfg.mode = document.querySelector('input[name="mode"]:checked')?.value || 'mock';
+    document.querySelectorAll('#node-configs input').forEach(inp => {
+      cfg.nodes[inp.dataset.node][inp.dataset.field] = inp.value.trim();
+    });
+    $('#test-result').textContent = await testConnection(cfg);
+  });
+
+  $('#query-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      startDeliberation();
+    }
+  });
+
+  $('#verdict-overlay').addEventListener('click', () => $('#verdict-overlay').classList.add('hidden'));
+
+  log('MAGI SYSTEM 待機中 — 議案の入力を待っています。');
+}
+
+document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', init) : init();
