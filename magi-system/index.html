@@ -58,9 +58,20 @@
   </div>
 
   <main>
-    <!-- 三賢者パネル -->
-    <section id="council" aria-label="MAGI Council">
-      <!-- nodes injected by magi.js -->
+    <!-- 三賢者系統図（三角配置） -->
+    <section id="topology-panel">
+      <div class="panel-head">
+        <span class="panel-title serif">三賢者系統図</span>
+        <span class="panel-title-en mono">COUNCIL TOPOLOGY — TRIANGULAR ARRAY / 三者合議制</span>
+      </div>
+      <div id="topology-wrap">
+        <svg id="topology-svg" viewBox="0 0 640 560" role="img" aria-label="MAGI triangular topology"></svg>
+      </div>
+    </section>
+
+    <!-- 三賢者ステータス（スリム） -->
+    <section id="council" aria-label="MAGI Status">
+      <!-- slim nodes injected by magi.js -->
     </section>
 
     <!-- 議案入力コンソール -->

@@ -291,58 +291,14 @@ main {
 .persona-label { font-family: var(--serif); font-weight: 600; font-size: 15px; letter-spacing: .28em; color: var(--amber); }
 .persona-en { font-size: 10px; letter-spacing: .3em; color: var(--amber-dim); }
 
-/* 投票表示エリア */
-.node-vote-area {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 96px;
-  border: 1px dashed var(--amber-ghost);
-  margin: 6px 0 10px;
-  position: relative;
-  overflow: hidden;
-}
-.node-vote-area::before {
-  content: "";
-  position: absolute; inset: 0;
-  background: repeating-linear-gradient(0deg, transparent 0 5px, rgba(255,176,0,.03) 5px 6px);
-}
-.vote-kanji {
-  font-family: var(--serif);
-  font-weight: 900;
-  font-size: clamp(40px, 4.6vw, 62px);
-  letter-spacing: .2em;
-  transform: scale(.6);
-  opacity: 0;
-}
-.vote-kanji.reveal { animation: vote-in .38s cubic-bezier(.2,1.6,.4,1) forwards; }
-@keyframes vote-in { to { transform: scale(1); opacity: 1; } }
-.vote-kanji.approve { color: var(--green); text-shadow: 0 0 26px rgba(57,255,110,.7); }
-.vote-kanji.reject  { color: var(--red);   text-shadow: 0 0 26px rgba(255,42,31,.7); }
-.vote-kanji.hold    { color: var(--amber-hi); text-shadow: 0 0 26px rgba(255,208,96,.6); }
-
-.vote-idle {
-  color: var(--amber-dim);
-  font-size: 13px;
-  letter-spacing: .4em;
-  font-family: var(--serif);
-  font-weight: 600;
-}
-.vote-thinking {
-  display: flex;
-  gap: 6px;
-}
-.vote-thinking i {
-  width: 8px; height: 22px;
-  background: var(--amber);
-  animation: think-bar 0.9s infinite ease-in-out;
-}
-.vote-thinking i:nth-child(2) { animation-delay: .12s; }
-.vote-thinking i:nth-child(3) { animation-delay: .24s; }
-.vote-thinking i:nth-child(4) { animation-delay: .36s; }
-.vote-thinking i:nth-child(5) { animation-delay: .48s; }
-@keyframes think-bar { 0%,100% { transform: scaleY(.25); opacity:.3;} 50% { transform: scaleY(1); opacity: 1; } }
+/* スリムノード用オーバーライド */
+.node.slim { min-height: 0; padding: 10px 14px 10px; }
+.node.slim .node-head { padding-bottom: 6px; margin-bottom: 6px; }
+.node.slim .node-name { font-size: 16px; }
+.node.slim .node-persona { margin-bottom: 8px; }
+.node.slim .persona-label { font-size: 13px; }
+.node.slim .persona-hex svg { width: 28px; height: 28px; }
+.node.slim .node-stream { height: 38px; }
 
 /* 同期率・信頼度 */
 .node-meters { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
@@ -598,8 +554,127 @@ footer {
    ═══════════════════════════════════════════════════ */
 @media (max-width: 860px) {
   #council { grid-template-columns: 1fr; }
-  .node { min-height: 220px; }
   .console-body { flex-direction: column; }
   .console-buttons { flex-direction: row; flex-wrap: wrap; }
   footer { flex-direction: column; gap: 4px; }
 }
+
+/* ═══════════════════════════════════════════════════
+   三賢者系統図（三角配置トポロジー）
+   ═══════════════════════════════════════════════════ */
+#topology-panel {
+  border: 1px solid var(--amber-dim);
+  background: var(--panel);
+}
+#topology-wrap {
+  padding: 8px 12px;
+  display: flex;
+  justify-content: center;
+}
+#topology-svg {
+  width: min(620px, 100%);
+  height: auto;
+  display: block;
+}
+
+/* データバスリンク */
+.topo-link {
+  stroke: var(--amber-ghost);
+  stroke-width: 2;
+  fill: none;
+  transition: stroke .3s;
+}
+.topology-active .topo-link { stroke: var(--amber-dim); }
+.topo-link.flow {
+  stroke: var(--amber);
+  stroke-dasharray: 5 11;
+  animation: dashflow .55s linear infinite;
+  filter: drop-shadow(0 0 3px rgba(255,176,0,.55));
+}
+@keyframes dashflow { to { stroke-dashoffset: -16; } }
+.pkt { fill: var(--amber-hi); filter: drop-shadow(0 0 4px rgba(255,208,96,.8)); }
+.pkt-rev { fill: var(--green); }
+
+/* ノード六角形 */
+.topo-node text { text-anchor: middle; }
+.topo-node .hex-outer {
+  fill: var(--panel);
+  stroke: var(--amber-dim);
+  stroke-width: 1.5;
+  transition: all .3s;
+}
+.topo-node .hex-inner {
+  fill: none;
+  stroke: var(--amber-ghost);
+  stroke-width: 1;
+}
+.topo-node.active .hex-outer {
+  stroke: var(--amber);
+  filter: drop-shadow(0 0 10px rgba(255,176,0,.45));
+}
+.topo-node.vote-approve .hex-outer {
+  stroke: var(--green);
+  fill: rgba(57,255,110,.06);
+  filter: drop-shadow(0 0 14px rgba(57,255,110,.5));
+}
+.topo-node.vote-reject .hex-outer {
+  stroke: var(--red);
+  fill: rgba(255,42,31,.06);
+  filter: drop-shadow(0 0 14px rgba(255,42,31,.5));
+}
+.topo-node.vote-hold .hex-outer {
+  stroke: var(--amber-hi);
+  filter: drop-shadow(0 0 12px rgba(255,208,96,.4));
+}
+
+.t-code    { fill: var(--amber-dim); font-family: var(--mono); font-size: 11px; letter-spacing: .15em; }
+.t-name    { fill: var(--amber-hi); font-family: var(--serif); font-weight: 900; font-size: 21px; }
+.t-persona { fill: var(--amber); font-family: var(--serif); font-weight: 600; font-size: 12px; letter-spacing: .2em; }
+.t-conf    { fill: var(--amber-dim); font-family: var(--mono); font-size: 10px; }
+
+.t-vote {
+  fill: var(--amber-dim);
+  font-family: var(--serif);
+  font-weight: 900;
+  font-size: 22px;
+  letter-spacing: .1em;
+  opacity: .75;
+}
+.t-vote.reveal {
+  opacity: 1;
+  animation: tvote .35s cubic-bezier(.2,1.6,.4,1);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes tvote { from { transform: scale(2.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.t-vote.approve { fill: var(--green); filter: drop-shadow(0 0 8px rgba(57,255,110,.7)); }
+.t-vote.reject  { fill: var(--red);   filter: drop-shadow(0 0 8px rgba(255,42,31,.7)); }
+.t-vote.hold    { fill: var(--amber-hi); filter: drop-shadow(0 0 8px rgba(255,208,96,.6)); }
+
+/* 中央・多数決コア */
+.topo-core text { text-anchor: middle; }
+.hex-core {
+  fill: var(--bg);
+  stroke: var(--amber-dim);
+  stroke-width: 2;
+  transition: all .3s;
+}
+.topo-core.thinking .hex-core {
+  stroke: var(--amber);
+  animation: corepulse 1.1s ease-in-out infinite;
+}
+@keyframes corepulse { 50% { filter: drop-shadow(0 0 16px rgba(255,176,0,.8)); } }
+.topo-core.vote-approve .hex-core {
+  stroke: var(--green);
+  filter: drop-shadow(0 0 18px rgba(57,255,110,.6));
+}
+.topo-core.vote-reject .hex-core {
+  stroke: var(--red);
+  filter: drop-shadow(0 0 18px rgba(255,42,31,.6));
+}
+.t-core-label  { fill: var(--amber-dim); font-family: var(--serif); font-weight: 600; font-size: 13px; letter-spacing: .25em; }
+.t-core-status { fill: var(--amber-hi); font-family: var(--serif); font-weight: 900; font-size: 17px; letter-spacing: .08em; }
+.t-core-status.verdict { font-size: 30px; }
+.t-core-status.verdict.approve { fill: var(--green); filter: drop-shadow(0 0 10px rgba(57,255,110,.7)); }
+.t-core-status.verdict.reject  { fill: var(--red);   filter: drop-shadow(0 0 10px rgba(255,42,31,.7)); }
+.t-core-tally  { fill: var(--amber-dim); font-family: var(--mono); font-size: 10px; }

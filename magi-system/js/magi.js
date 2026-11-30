@@ -119,7 +119,7 @@ async function runBoot() {
   });
 }
 
-/* ═══════════════════════ 三賢者パネル生成 ═══════════════════════ */
+/* ═══════════════════════ 三賢者パネル（スリム）生成 ═══════════════════════ */
 const nodeState = {}; // nodeId → {streamTimer, syncTimer}
 
 function renderCouncil() {
@@ -127,7 +127,7 @@ function renderCouncil() {
   council.innerHTML = '';
   for (const node of NODES) {
     const el = document.createElement('div');
-    el.className = 'node';
+    el.className = 'node slim';
     el.id = `node-${node.id}`;
     el.innerHTML = `
       <span class="corner-b"></span>
@@ -139,14 +139,11 @@ function renderCouncil() {
         <div class="node-code">${node.code}</div>
       </div>
       <div class="node-persona">
-        <div class="persona-hex">${hexSVG(40, node.order)}</div>
+        <div class="persona-hex">${hexSVG(28, node.order)}</div>
         <div>
           <div class="persona-label serif">${node.persona}</div>
-          <div class="persona-en">${node.personaEn} PERSONALITY</div>
+          <div class="persona-en">${node.personaEn}</div>
         </div>
-      </div>
-      <div class="node-vote-area" id="vote-${node.id}">
-        <span class="vote-idle">待　機　中</span>
       </div>
       <div class="node-meters">
         <div class="meter-row">
@@ -164,6 +161,89 @@ function renderCouncil() {
     `;
     council.appendChild(el);
   }
+}
+
+/* ═══════════════════════ 三角配置トポロジー ═══════════════════════ */
+const TOPO_POS = {
+  melchior:  { x: 160, y: 148 },
+  balthasar: { x: 480, y: 148 },
+  caspar:    { x: 320, y: 428 },
+};
+const TOPO_CORE = { x: 320, y: 240 };
+const TOPO_R = 96, CORE_R = 58;
+
+function hexPoints(cx, cy, r) {
+  const pts = [];
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI / 180 * (60 * i - 90);
+    pts.push(`${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`);
+  }
+  return pts.join(' ');
+}
+
+/* 両六角形の縁で止まるリンク両端点 */
+function linkEnds(a, b, ra, rb) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const d = Math.hypot(dx, dy);
+  const ux = dx / d, uy = dy / d;
+  return {
+    x1: +(a.x + ux * ra).toFixed(1), y1: +(a.y + uy * ra).toFixed(1),
+    x2: +(b.x - ux * rb).toFixed(1), y2: +(b.y - uy * rb).toFixed(1),
+  };
+}
+
+function renderTopology() {
+  const ids = NODES.map(n => n.id);
+  let s = '';
+
+  // 三角の辺（三台相互データバス）
+  for (const [a, b] of [['melchior', 'balthasar'], ['balthasar', 'caspar'], ['caspar', 'melchior']]) {
+    const p = linkEnds(TOPO_POS[a], TOPO_POS[b], TOPO_R, TOPO_R);
+    s += `<line class="topo-link edge" x1="${p.x1}" y1="${p.y1}" x2="${p.x2}" y2="${p.y2}"/>`;
+  }
+  // スポーク（各機 → 多数決コア）
+  const spokes = {};
+  for (const id of ids) {
+    const p = linkEnds(TOPO_POS[id], TOPO_CORE, TOPO_R, CORE_R + 6);
+    spokes[id] = p;
+    s += `<line class="topo-link spoke" x1="${p.x1}" y1="${p.y1}" x2="${p.x2}" y2="${p.y2}"/>`;
+  }
+
+  // データパケット（審議中のみ表示）
+  let pkt = '<g id="topo-packets" class="hidden">';
+  for (const id of ids) {
+    const p = spokes[id];
+    pkt += `<circle class="pkt" r="3"><animateMotion dur="1.1s" repeatCount="indefinite" path="M${p.x1},${p.y1} L${p.x2},${p.y2}"/></circle>`;
+    pkt += `<circle class="pkt pkt-rev" r="2"><animateMotion dur="1.6s" repeatCount="indefinite" path="M${p.x2},${p.y2} L${p.x1},${p.y1}"/></circle>`;
+  }
+  pkt += '</g>';
+
+  // ノード六角形
+  let nodes = '';
+  for (const n of NODES) {
+    const { x, y } = TOPO_POS[n.id];
+    nodes += `
+    <g class="topo-node" id="topo-${n.id}">
+      <polygon class="hex-outer" points="${hexPoints(x, y, TOPO_R)}"/>
+      <polygon class="hex-inner" points="${hexPoints(x, y, TOPO_R * 0.86)}"/>
+      <text class="t-code" x="${x}" y="${y - 60}">${n.code}</text>
+      <text class="t-name" x="${x}" y="${y - 30}">${n.name}</text>
+      <text class="t-persona" x="${x}" y="${y - 6}">${n.persona} ${n.personaEn}</text>
+      <text class="t-vote" x="${x}" y="${y + 40}">待機</text>
+      <text class="t-conf" x="${x}" y="${y + 66}">--%</text>
+    </g>`;
+  }
+
+  // 中央・多数決コア
+  const core = `
+    <g class="topo-core" id="topo-core">
+      <polygon class="hex-core" points="${hexPoints(TOPO_CORE.x, TOPO_CORE.y, CORE_R)}"/>
+      <text class="t-core-label" x="${TOPO_CORE.x}" y="${TOPO_CORE.y - 16}">多数決</text>
+      <text class="t-core-status" x="${TOPO_CORE.x}" y="${TOPO_CORE.y + 12}">待機中</text>
+      <text class="t-core-tally" x="${TOPO_CORE.x}" y="${TOPO_CORE.y + 34}"></text>
+    </g>`;
+
+  $('#topology-svg').innerHTML = s + pkt + nodes + core;
 }
 
 function setSegBar(id, pct) {
@@ -223,34 +303,52 @@ let deliberating = false;
 
 function resetNode(nodeId) {
   stopStream(nodeId);
-  const node = $(`#node-${nodeId}`);
-  node.className = 'node';
-  $(`#vote-${nodeId}`).innerHTML = '<span class="vote-idle">待　機　中</span>';
+  // スリムパネル
+  $(`#node-${nodeId}`).className = 'node slim';
   setSegBar(`sync-${nodeId}`, 0);
   setSegBar(`conf-${nodeId}`, 0);
   $(`#syncval-${nodeId}`).textContent = '--%';
   $(`#confval-${nodeId}`).textContent = '--%';
+  // トポロジー六角形
+  const g = $(`#topo-${nodeId}`);
+  g.classList.remove('active', 'vote-approve', 'vote-reject', 'vote-hold');
+  const vt = g.querySelector('.t-vote');
+  vt.textContent = '待機';
+  vt.setAttribute('class', 't-vote');
+  vt.style.fontSize = '';
+  g.querySelector('.t-conf').textContent = '--%';
 }
+
+let voteCount = 0;
 
 function revealVote(nodeId, result) {
   const node = NODES.find(n => n.id === nodeId);
-  const el = $(`#vote-${nodeId}`);
   const cls = classifyVote(result.vote);
-  const nodeEl = $(`#node-${nodeId}`);
 
+  // トポロジー六角形に票を開示
+  const g = $(`#topo-${nodeId}`);
+  g.classList.remove('active');
+  g.classList.add(cls === 'approve' ? 'vote-approve' : cls === 'reject' ? 'vote-reject' : 'vote-hold');
+  const vt = g.querySelector('.t-vote');
+  vt.textContent = result.vote;
+  vt.setAttribute('class', `t-vote reveal ${cls}`);
+  vt.style.fontSize = result.vote.length > 4 ? '18px' : result.vote.length > 2 ? '28px' : '36px';
+  g.querySelector('.t-conf').textContent = `確信度 ${result.confidence}%`;
+
+  // スリムパネル
+  const nodeEl = $(`#node-${nodeId}`);
   nodeEl.classList.remove('active');
   nodeEl.classList.add(cls === 'approve' ? 'vote-approve' : cls === 'reject' ? 'vote-reject' : 'vote-hold');
-
-  const kanjiCls = cls === 'approve' ? 'approve' : cls === 'reject' ? 'reject' : 'hold';
-  const small = result.vote.length > 3 ? 'style="font-size:clamp(24px,3vw,38px)"' : '';
-  el.innerHTML = `<span class="vote-kanji reveal ${kanjiCls}" ${small}>${result.vote}</span>`;
-
   setSegBar(`conf-${nodeId}`, result.confidence);
   $(`#confval-${nodeId}`).textContent = result.confidence + '%';
-
   stopStream(nodeId);
   setSegBar(`sync-${nodeId}`, 99.9);
   $(`#syncval-${nodeId}`).textContent = '99.9%';
+
+  // 多数決コア集計表示
+  voteCount++;
+  const st = $('#topo-core .t-core-status');
+  if (!st.classList.contains('verdict')) st.textContent = `集計中 ${voteCount}/3`;
 
   AudioSys.chime(node.chime);
   log(`<span class="log-node">${node.name}</span> 投票完了 ── ${result.vote}（確信度 ${result.confidence}%）`);
@@ -269,6 +367,20 @@ function showVerdict(query, results) {
     tallyParts.push(`${node.name} ${r?.vote ?? '—'}`);
   }
   const passed = approve > reject;
+
+  // 中央コアに多数決を刻印
+  const core = $('#topo-core');
+  core.classList.remove('thinking');
+  core.classList.add(passed ? 'vote-approve' : 'vote-reject');
+  const st = core.querySelector('.t-core-status');
+  st.textContent = passed ? '可決' : '否決';
+  st.setAttribute('class', `t-core-status verdict ${passed ? 'approve' : 'reject'}`);
+  core.querySelector('.t-core-tally').textContent = `賛${approve} − 否${reject} − 保${hold}`;
+
+  // データバスを沈静化
+  document.querySelectorAll('.topo-link.flow').forEach(l => l.classList.remove('flow'));
+  $('#topo-packets').classList.add('hidden');
+  $('#topology-svg').classList.remove('topology-active');
 
   const kanji = $('#verdict-kanji');
   kanji.textContent = passed ? '可決' : '否決';
@@ -308,13 +420,20 @@ async function startDeliberation() {
   else if (cfg.mode === 'proxy') log('（プロキシモード：server.mjs 経由で実LLMに接続）', 'log-dim');
   else log('（直接モード：ブラウザから各LLM APIに接続）', 'log-dim');
 
-  // ノードを「審議中」状態へ
+  // ノードを「審議中」状態へ（スリムパネル＋トポロジー両方）
+  voteCount = 0;
   for (const node of NODES) {
-    const el = $(`#node-${node.id}`);
-    el.classList.add('active');
-    $(`#vote-${node.id}`).innerHTML = '<div class="vote-thinking"><i></i><i></i><i></i><i></i><i></i></div>';
+    $(`#node-${node.id}`).classList.add('active');
+    $(`#topo-${node.id}`).classList.add('active');
     startStream(node.id);
   }
+  // データバス全線開通
+  $('#topology-svg').classList.add('topology-active');
+  document.querySelectorAll('.topo-link').forEach(l => l.classList.add('flow'));
+  $('#topo-packets').classList.remove('hidden');
+  const core = $('#topo-core');
+  core.classList.add('thinking');
+  core.querySelector('.t-core-status').textContent = '審議中';
   AudioSys.beep(660, 0.12, 'sine', 0.05);
 
   try {
@@ -346,6 +465,16 @@ async function startDeliberation() {
 
 function resetAll() {
   for (const node of NODES) resetNode(node.id);
+  // トポロジー復帰
+  const core = $('#topo-core');
+  core.classList.remove('thinking', 'vote-approve', 'vote-reject');
+  const st = core.querySelector('.t-core-status');
+  st.textContent = '待機中';
+  st.setAttribute('class', 't-core-status');
+  core.querySelector('.t-core-tally').textContent = '';
+  document.querySelectorAll('.topo-link.flow').forEach(l => l.classList.remove('flow'));
+  $('#topo-packets').classList.add('hidden');
+  $('#topology-svg').classList.remove('topology-active');
   $('#verdict-overlay').classList.add('hidden');
   $('#case-status').textContent = '待機中 STANDBY';
   $('#query-input').value = '';
@@ -403,6 +532,7 @@ function init() {
   $('#top-emblem').innerHTML = hexSVG(44, 'M');
   initHexCanvas();
   renderCouncil();
+  renderTopology();
   runBoot();
   startClock();
 
