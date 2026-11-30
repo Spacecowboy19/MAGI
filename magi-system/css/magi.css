@@ -206,35 +206,31 @@ body {
 }
 .strip-sep { color: var(--amber-dim); }
 
-/* ── メイン（左右分栏グリッド） ─────────────────────── */
+/* ── メイン（三栏グリッド：左状态/中央系统图/右日志 + 底部入力条） ── */
 main {
   flex: 1;
-  width: min(1440px, 100%);
+  width: min(1560px, 100%);
   margin: 0 auto;
-  padding: 16px 20px 8px;
+  padding: 14px 18px 10px;
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr);
+  grid-template-columns: 290px minmax(0, 1fr) minmax(300px, 0.9fr);
   grid-template-areas:
-    "topo console"
-    "topo log"
-    "council council";
-  grid-template-rows: auto 1fr auto;
+    "council topo log"
+    "console console console";
+  grid-template-rows: minmax(0, 1fr) auto;
   gap: 14px;
   align-items: stretch;
+  min-height: 0;
 }
-#topology-panel { grid-area: topo; display: flex; flex-direction: column; }
+#topology-panel { grid-area: topo; display: flex; flex-direction: column; min-height: 0; }
 #console-panel  { grid-area: console; }
-#log-panel      { grid-area: log; display: flex; flex-direction: column; min-height: 200px; }
-#council        { grid-area: council; }
+#log-panel      { grid-area: log; display: flex; flex-direction: column; min-height: 0; }
+#council        { grid-area: council; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+#council .node.slim { flex: 1; min-height: 0; }
 
 /* ═══════════════════════════════════════════════════
-   三賢者パネル
+   三賢者パネル（レイアウトは main のグリッド定義を参照）
    ═══════════════════════════════════════════════════ */
-#council {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
-}
 
 .node {
   position: relative;
@@ -309,7 +305,11 @@ main {
 .node.slim .persona-label { font-size: 13px; }
 .node.slim .persona-hex svg { width: 26px; height: 26px; }
 .node.slim .node-meters { gap: 4px; margin-bottom: 6px; }
-.node.slim .node-stream { height: 30px; }
+.node.slim .node-stream { display: none; }
+/* 高い画面ではデータストリームを復活 */
+@media (min-width: 1001px) and (min-height: 820px) {
+  .node.slim .node-stream { display: block; height: 30px; }
+}
 
 /* 同期率・信頼度 */
 .node-meters { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
@@ -363,7 +363,7 @@ main {
 .panel-title { font-size: 17px; letter-spacing: .3em; color: var(--amber); }
 .panel-title-en { font-size: 10px; letter-spacing: .25em; color: var(--amber-dim); }
 
-.console-body { padding: 14px; display: flex; gap: 14px; align-items: stretch; }
+.console-body { padding: 10px 14px; display: flex; gap: 14px; align-items: stretch; }
 #query-input {
   flex: 1;
   background: #000;
@@ -380,7 +380,7 @@ main {
 #query-input:focus { border-color: var(--amber); box-shadow: 0 0 14px rgba(255,176,0,.2); }
 #query-input::placeholder { color: #2e4a33; }
 
-.console-buttons { display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+.console-buttons { display: flex; flex-direction: row; gap: 8px; align-items: center; justify-content: flex-end; }
 
 .magi-btn {
   font-family: var(--serif);
@@ -564,14 +564,27 @@ footer {
 /* ═══════════════════════════════════════════════════
    レスポンシブ
    ═══════════════════════════════════════════════════ */
+/* ── デスクトップ：一屏锁定（零スクロール） ─────────── */
+@media (min-width: 1001px) {
+  html, body { height: 100%; }
+  body { overflow: hidden; }
+  #app { height: 100vh; height: 100dvh; min-height: 0; }
+  main { overflow: hidden; }
+  #log-panel > #log { min-height: 0; }
+  .node.slim { overflow: hidden; }
+  #council { overflow-y: auto; scrollbar-width: none; }
+  #council::-webkit-scrollbar { display: none; }
+}
+
 @media (max-width: 1000px) {
   main { display: flex; flex-direction: column; }
   #topology-panel { order: 1; }
   #console-panel  { order: 2; }
   #log-panel      { order: 3; min-height: 180px; }
-  #council        { order: 4; grid-template-columns: 1fr; }
+  #council        { order: 4; }
+  #topology-svg   { width: 100%; height: auto; }
   .console-body { flex-direction: column; }
-  .console-buttons { flex-direction: row; flex-wrap: wrap; }
+  .console-buttons { flex-wrap: wrap; justify-content: flex-start; }
   footer { flex-direction: column; gap: 4px; }
 }
 
@@ -584,15 +597,18 @@ footer {
 }
 #topology-wrap {
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
   padding: 8px 12px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 #topology-svg {
-  width: 100%;
-  max-width: 580px;
-  height: auto;
+  width: auto;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
   display: block;
 }
 
