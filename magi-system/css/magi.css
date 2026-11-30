@@ -206,16 +206,26 @@ body {
 }
 .strip-sep { color: var(--amber-dim); }
 
-/* ── メイン ───────────────────────────────────────── */
+/* ── メイン（左右分栏グリッド） ─────────────────────── */
 main {
   flex: 1;
-  width: min(1280px, 100%);
+  width: min(1440px, 100%);
   margin: 0 auto;
-  padding: 18px 20px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  padding: 16px 20px 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr);
+  grid-template-areas:
+    "topo console"
+    "topo log"
+    "council council";
+  grid-template-rows: auto 1fr auto;
+  gap: 14px;
+  align-items: stretch;
 }
+#topology-panel { grid-area: topo; display: flex; flex-direction: column; }
+#console-panel  { grid-area: console; }
+#log-panel      { grid-area: log; display: flex; flex-direction: column; min-height: 200px; }
+#council        { grid-area: council; }
 
 /* ═══════════════════════════════════════════════════
    三賢者パネル
@@ -292,13 +302,14 @@ main {
 .persona-en { font-size: 10px; letter-spacing: .3em; color: var(--amber-dim); }
 
 /* スリムノード用オーバーライド */
-.node.slim { min-height: 0; padding: 10px 14px 10px; }
-.node.slim .node-head { padding-bottom: 6px; margin-bottom: 6px; }
-.node.slim .node-name { font-size: 16px; }
-.node.slim .node-persona { margin-bottom: 8px; }
+.node.slim { min-height: 0; padding: 8px 12px; }
+.node.slim .node-head { padding-bottom: 5px; margin-bottom: 5px; }
+.node.slim .node-name { font-size: 15px; }
+.node.slim .node-persona { margin-bottom: 6px; }
 .node.slim .persona-label { font-size: 13px; }
-.node.slim .persona-hex svg { width: 28px; height: 28px; }
-.node.slim .node-stream { height: 38px; }
+.node.slim .persona-hex svg { width: 26px; height: 26px; }
+.node.slim .node-meters { gap: 4px; margin-bottom: 6px; }
+.node.slim .node-stream { height: 30px; }
 
 /* 同期率・信頼度 */
 .node-meters { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
@@ -402,7 +413,8 @@ main {
 /* ログ */
 .log-cursor { margin-left: auto; color: var(--green); animation: enter-blink 1s infinite steps(2); }
 #log {
-  height: 150px;
+  flex: 1;
+  min-height: 140px;
   overflow-y: auto;
   padding: 10px 14px;
   font-size: 12px;
@@ -552,8 +564,12 @@ footer {
 /* ═══════════════════════════════════════════════════
    レスポンシブ
    ═══════════════════════════════════════════════════ */
-@media (max-width: 860px) {
-  #council { grid-template-columns: 1fr; }
+@media (max-width: 1000px) {
+  main { display: flex; flex-direction: column; }
+  #topology-panel { order: 1; }
+  #console-panel  { order: 2; }
+  #log-panel      { order: 3; min-height: 180px; }
+  #council        { order: 4; grid-template-columns: 1fr; }
   .console-body { flex-direction: column; }
   .console-buttons { flex-direction: row; flex-wrap: wrap; }
   footer { flex-direction: column; gap: 4px; }
@@ -567,12 +583,15 @@ footer {
   background: var(--panel);
 }
 #topology-wrap {
+  flex: 1;
   padding: 8px 12px;
   display: flex;
+  align-items: center;
   justify-content: center;
 }
 #topology-svg {
-  width: min(620px, 100%);
+  width: 100%;
+  max-width: 580px;
   height: auto;
   display: block;
 }
