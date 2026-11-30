@@ -1,0 +1,13 @@
+{
+  "name": "magi-system",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "EVA MAGI 三賢者システム — web 合議 UI + LLM バックエンド",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
