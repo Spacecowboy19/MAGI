@@ -165,12 +165,12 @@ function renderCouncil() {
 
 /* ═══════════════════════ 三角配置トポロジー ═══════════════════════ */
 const TOPO_POS = {
-  melchior:  { x: 160, y: 148 },
-  balthasar: { x: 480, y: 148 },
-  caspar:    { x: 320, y: 428 },
+  melchior:  { x: 140, y: 140 },
+  balthasar: { x: 500, y: 140 },
+  caspar:    { x: 320, y: 400 },
 };
-const TOPO_CORE = { x: 320, y: 240 };
-const TOPO_R = 112, CORE_R = 66;
+const TOPO_CORE = { x: 320, y: 222 };
+const TOPO_R = 120, CORE_R = 54;
 
 function hexPoints(cx, cy, r) {
   const pts = [];
