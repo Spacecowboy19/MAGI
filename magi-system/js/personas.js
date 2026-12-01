@@ -15,6 +15,7 @@ export const NODES = [
     personaEn: 'SCIENTIST',
     order: 1,
     chime: 523.25,
+    bio: '赤木直子の「科学者としての人格」。感情を排し、論理とデータのみで判断する。MAGIの理性そのもの。',
   },
   {
     id: 'balthasar',
@@ -25,6 +26,7 @@ export const NODES = [
     personaEn: 'MOTHER',
     order: 2,
     chime: 587.33,
+    bio: '赤木直子の「母親としての人格」。保護と慈愛を最優先し、子供たちの未来を守れるかを問い続ける。',
   },
   {
     id: 'caspar',
@@ -35,6 +37,7 @@ export const NODES = [
     personaEn: 'WOMAN',
     order: 3,
     chime: 659.25,
+    bio: '赤木直子の「女としての人格」。直感と現実感覚で本質を見抜き、ときに最も冷酷な選択を下す。',
   },
 ];
 

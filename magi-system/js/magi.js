@@ -165,12 +165,12 @@ function renderCouncil() {
 
 /* ═══════════════════════ 三角配置トポロジー ═══════════════════════ */
 const TOPO_POS = {
-  melchior:  { x: 160, y: 148 },
-  balthasar: { x: 480, y: 148 },
-  caspar:    { x: 320, y: 428 },
+  melchior:  { x: 140, y: 140 },
+  balthasar: { x: 500, y: 140 },
+  caspar:    { x: 320, y: 400 },
 };
-const TOPO_CORE = { x: 320, y: 240 };
-const TOPO_R = 96, CORE_R = 58;
+const TOPO_CORE = { x: 320, y: 222 };
+const TOPO_R = 120, CORE_R = 54;
 
 function hexPoints(cx, cy, r) {
   const pts = [];
@@ -320,10 +320,12 @@ function resetNode(nodeId) {
 }
 
 let voteCount = 0;
+const lastResults = {}; // nodeId → 最新の投票結果（単機ビュー用）
 
 function revealVote(nodeId, result) {
   const node = NODES.find(n => n.id === nodeId);
   const cls = classifyVote(result.vote);
+  lastResults[nodeId] = result;
 
   // トポロジー六角形に票を開示
   const g = $(`#topo-${nodeId}`);
@@ -465,6 +467,7 @@ async function startDeliberation() {
 
 function resetAll() {
   for (const node of NODES) resetNode(node.id);
+  for (const k of Object.keys(lastResults)) delete lastResults[k];
   // トポロジー復帰
   const core = $('#topo-core');
   core.classList.remove('thinking', 'vote-approve', 'vote-reject');
@@ -481,6 +484,74 @@ function resetAll() {
   $('#query-input').focus();
   AudioSys.key();
   log('システム初期化 — 待機状態に復帰。');
+}
+
+/* ═══════════════════════ 単機イマーシブビュー ═══════════════════════ */
+let unitStreamTimer = null;
+
+function openUnit(nodeId) {
+  const node = NODES.find(n => n.id === nodeId);
+  if (!node) return;
+  const res = lastResults[nodeId];
+  const cls = res ? classifyVote(res.vote) : null;
+
+  // 大六角形（番号入り）
+  const size = 220;
+  $('#unit-hex').innerHTML = `
+    <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+      <polygon points="${hexPoints(size/2, size/2, size/2*0.94)}" fill="var(--bg)" stroke="var(--amber)" stroke-width="2"/>
+      <polygon points="${hexPoints(size/2, size/2, size/2*0.78)}" fill="none" stroke="var(--amber-dim)" stroke-width="1"/>
+      <text x="50%" y="50%" dy="0.34em" text-anchor="middle" fill="var(--amber)"
+        font-family="var(--mono)" font-size="64" font-weight="bold">${node.order}</text>
+    </svg>`;
+
+  const voteCls = !res ? 'idle' : cls;
+  const voteText = res ? res.vote : '待機中';
+  const confText = res ? `確信度 ${res.confidence}%` : '——';
+  $('#unit-info').innerHTML = `
+    <div class="unit-code">${node.code} // NEURAL LINK ACTIVE</div>
+    <div class="unit-name">${node.name}</div>
+    <div class="unit-name-jp">${node.nameJp}</div>
+    <div class="unit-persona">${node.persona} — ${node.personaEn}</div>
+    <div class="unit-bio">${node.bio}</div>
+    <div class="unit-divider"></div>
+    <div class="unit-vote-row">
+      <span class="unit-vote ${voteCls}">${voteText}</span>
+      <span class="unit-conf">${confText}</span>
+    </div>
+    <div class="unit-reason">${res ? res.reason : ''}</div>
+    <div class="unit-meters">
+      <div class="meter-row">
+        <span class="meter-label">SYNC RATE</span>
+        <div class="seg-bar" id="unit-sync">${'<i></i>'.repeat(20)}</div>
+        <span class="meter-val" id="unit-syncval">--%</span>
+      </div>
+    </div>
+    <div class="unit-stream" id="unit-stream"></div>
+  `;
+
+  $('#unit-overlay').classList.remove('hidden');
+  AudioSys.chime(node.chime);
+
+  // 同期率の揺らぎ＋データストリーム演出
+  clearInterval(unitStreamTimer);
+  const streamEl = $('#unit-stream');
+  let tick = 0;
+  unitStreamTimer = setInterval(() => {
+    tick++;
+    const v = 90 + Math.random() * 9.9;
+    setSegBar('unit-sync', v);
+    $('#unit-syncval').textContent = v.toFixed(1) + '%';
+    if (tick % 2 === 0) {
+      streamEl.textContent = (streamEl.textContent + randLine(64) + '\n').split('\n').slice(-5).join('\n');
+    }
+  }, 120);
+}
+
+function closeUnit() {
+  clearInterval(unitStreamTimer);
+  $('#unit-overlay').classList.add('hidden');
+  AudioSys.key();
 }
 
 /* ═══════════════════════ 設定モーダル ═══════════════════════ */
@@ -561,6 +632,23 @@ function init() {
   });
 
   $('#verdict-overlay').addEventListener('click', () => $('#verdict-overlay').classList.add('hidden'));
+
+  // 単機ビュー：トポロジー六角形／スリムパネルのクリックで開く
+  $('#topology-svg').addEventListener('click', (e) => {
+    const g = e.target.closest?.('.topo-node');
+    if (g) openUnit(g.id.replace('topo-', ''));
+  });
+  $('#council').addEventListener('click', (e) => {
+    const el = e.target.closest?.('.node.slim');
+    if (el) openUnit(el.id.replace('node-', ''));
+  });
+  $('#unit-close').addEventListener('click', closeUnit);
+  $('#unit-overlay').addEventListener('click', (e) => {
+    if (e.target.id === 'unit-overlay') closeUnit();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('#unit-overlay').classList.contains('hidden')) closeUnit();
+  });
 
   log('MAGI SYSTEM 待機中 — 議案の入力を待っています。');
 }
