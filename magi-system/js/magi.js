@@ -61,8 +61,8 @@ function magiEmblemSVG(size = 44) {
     }
     return pts.join(' ');
   };
-  const tri = [[16.5, 15.5], [31.5, 15.5], [24, 28.5]];   // 正三角（重心≈中央）
-  const core = [24, 21.3];
+  const tri = [[16.5, 19.7], [31.5, 19.7], [24, 32.7]];   // 正三角（重心=外框中心）
+  const core = [24, 24];
   const spokes = tri.map(([x, y]) =>
     `<line x1="${x}" y1="${y}" x2="${core[0]}" y2="${core[1]}" stroke="var(--amber-dim)" stroke-width="1"/>`).join('');
   const minis = tri.map(([x, y]) =>
