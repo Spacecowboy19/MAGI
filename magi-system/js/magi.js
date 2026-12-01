@@ -50,6 +50,31 @@ function hexSVG(size, num) {
   </svg>`;
 }
 
+/* ═══════════════════════ MAGI エンブレム（三賢者トポロジー図） ═══════════════════════ */
+/* 外框の大六角形の中に三機の小六角形を正三角配置し、中央の多数決コアへ収束 */
+function magiEmblemSVG(size = 44) {
+  const hex = (cx, cy, r) => {
+    const pts = [];
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI / 180 * (60 * i - 90);
+      pts.push(`${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`);
+    }
+    return pts.join(' ');
+  };
+  const tri = [[16.5, 15.5], [31.5, 15.5], [24, 28.5]];   // 正三角（重心≈中央）
+  const core = [24, 21.3];
+  const spokes = tri.map(([x, y]) =>
+    `<line x1="${x}" y1="${y}" x2="${core[0]}" y2="${core[1]}" stroke="var(--amber-dim)" stroke-width="1"/>`).join('');
+  const minis = tri.map(([x, y]) =>
+    `<polygon points="${hex(x, y, 5)}" fill="var(--panel)" stroke="var(--amber)" stroke-width="1.2"/>`).join('');
+  return `<svg width="${size}" height="${size}" viewBox="0 0 48 48" role="img" aria-label="MAGI emblem">
+    <polygon points="${hex(24, 24, 21)}" fill="rgba(255,176,0,.06)" stroke="var(--amber)" stroke-width="1.6"/>
+    ${spokes}
+    ${minis}
+    <polygon points="${hex(core[0], core[1], 3)}" fill="var(--amber)" stroke="none"/>
+  </svg>`;
+}
+
 /* ═══════════════════════ 背景キャンバス ═══════════════════════ */
 function initHexCanvas() {
   const cv = $('#hex-canvas');
@@ -600,7 +625,7 @@ function startClock() {
 
 /* ═══════════════════════ 初期化 ═══════════════════════ */
 function init() {
-  $('#top-emblem').innerHTML = hexSVG(44, 'M');
+  $('#top-emblem').innerHTML = magiEmblemSVG(44);
   initHexCanvas();
   renderCouncil();
   renderTopology();
