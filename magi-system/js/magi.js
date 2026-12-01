@@ -164,12 +164,13 @@ function renderCouncil() {
 }
 
 /* ═══════════════════════ 三角配置トポロジー ═══════════════════════ */
+/* 正三角形配置：頂点間距離は全て 360、重心に多数決コアを置く */
 const TOPO_POS = {
   melchior:  { x: 140, y: 140 },
   balthasar: { x: 500, y: 140 },
-  caspar:    { x: 320, y: 400 },
+  caspar:    { x: 320, y: 452 },
 };
-const TOPO_CORE = { x: 320, y: 222 };
+const TOPO_CORE = { x: 320, y: 244 };  // 正三角形の重心（外接半径≈208）
 const TOPO_R = 120, CORE_R = 54;
 
 function hexPoints(cx, cy, r) {
@@ -238,9 +239,9 @@ function renderTopology() {
   const core = `
     <g class="topo-core" id="topo-core">
       <polygon class="hex-core" points="${hexPoints(TOPO_CORE.x, TOPO_CORE.y, CORE_R)}"/>
-      <text class="t-core-label" x="${TOPO_CORE.x}" y="${TOPO_CORE.y - 16}">多数決</text>
-      <text class="t-core-status" x="${TOPO_CORE.x}" y="${TOPO_CORE.y + 12}">待機中</text>
-      <text class="t-core-tally" x="${TOPO_CORE.x}" y="${TOPO_CORE.y + 34}"></text>
+      <text class="t-core-label" x="${TOPO_CORE.x}" y="${TOPO_CORE.y - 18}">多数決</text>
+      <text class="t-core-status" x="${TOPO_CORE.x}" y="${TOPO_CORE.y + 10}">待機中</text>
+      <text class="t-core-tally" x="${TOPO_CORE.x}" y="${TOPO_CORE.y + 32}"></text>
     </g>`;
 
   $('#topology-svg').innerHTML = s + pkt + nodes + core;

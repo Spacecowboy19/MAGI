@@ -209,11 +209,11 @@ body {
 /* ── メイン（三栏グリッド：左状态/中央系统图/右日志 + 底部入力条） ── */
 main {
   flex: 1;
-  width: min(1560px, 100%);
+  width: 100%;
   margin: 0 auto;
   padding: 10px 18px 8px;
   display: grid;
-  grid-template-columns: 290px minmax(0, 1fr) minmax(300px, 0.9fr);
+  grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.6fr) minmax(320px, 1fr);
   grid-template-areas:
     "council topo log"
     "console console console";
@@ -590,6 +590,14 @@ footer {
   .console-body { padding: 6px 12px; }
   #query-input { font-size: 13px; padding: 7px 10px; }
   .panel-head { padding: 4px 12px; }
+}
+
+/* 宽屏：扩大页边距与卡片间距，保持驾驶舱的呼吸感 */
+@media (min-width: 1700px) {
+  #topbar { padding: 10px 30px 8px; }
+  .case-strip { padding: 6px 30px; }
+  main { padding: 12px 28px 10px; gap: 16px; }
+  footer { padding: 10px 30px; }
 }
 
 @media (max-width: 1000px) {
