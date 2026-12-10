@@ -72,8 +72,18 @@ ${OUTPUT_SPEC}`,
 ${OUTPUT_SPEC}`,
 };
 
-export const USER_PROMPT = (query) =>
-  `【審議開始】以下の議案について、あなたの人格に基づき票を投じよ。\n\n議案：「${query}」`;
+export const USER_PROMPT = (query, context = '') =>
+  `【審議開始】以下の議案について、あなたの人格に基づき票を投じよ。\n\n議案：「${query}」${context}`;
+
+/* 再審議ラウンド用の文脈：直前ラウンドの三賢者の票を要約して提示 */
+export function ROUND_CONTEXT(rounds, roundNo) {
+  const last = rounds[rounds.length - 1];
+  const lines = NODES.map(n => {
+    const v = last[n.id];
+    return `${n.name}（${n.persona}）: ${v?.vote ?? '—'}（確信度 ${v?.confidence ?? 0}%）─ ${v?.reason ?? '—'}`;
+  }).join('\n');
+  return `\n\n【再審議 第${roundNo}ラウンド】三賢者の間で意見が対立した。以下は直前ラウンドの各賢者の投票である。これを踏まえ、自らの人格と価値基準に基づき再検討せよ。他者の意見に説得されて票を変えても、信念を貫き維持してもよい。\n${lines}`;
+}
 
 /* ── デモモード用 定型応答 ─────────────────────────── */
 export const MOCK_REASONS = {

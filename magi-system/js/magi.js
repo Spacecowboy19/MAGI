@@ -3,14 +3,19 @@
    起動シーケンス → 三賢者レンダリング → 合議フロー → 多数決表示
    ═══════════════════════════════════════════════════════════ */
 
-import { NODES, classifyVote } from './personas.js';
+import { NODES, classifyVote, ROUND_CONTEXT } from './personas.js';
 import { loadConfig, saveConfig, deliberate, testConnection } from './api.js';
 
 const $ = (sel) => document.querySelector(sel);
 
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 /* ═══════════════════════════ 音声合成 ═══════════════════════════ */
 const AudioSys = {
   ctx: null,
+  muted: localStorage.getItem('magi-audio-muted') === '1',
   init() {
     if (!this.ctx) {
       try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { /* no audio */ }
@@ -18,7 +23,7 @@ const AudioSys = {
     if (this.ctx?.state === 'suspended') this.ctx.resume();
   },
   beep(freq = 880, dur = 0.06, type = 'square', gain = 0.04) {
-    if (!this.ctx) return;
+    if (this.muted || !this.ctx) return;
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -106,7 +111,7 @@ function initHexCanvas() {
 /* ═══════════════════════ ブートシーケンス ═══════════════════════ */
 const BOOT_LINES = [
   'NERV HEADQUARTERS — SUPER BIO-COMPUTER DIVISION',
-  'MAGI SYSTEM v2.5 起動シーケンス開始…',
+  'MAGI SYSTEM v3.0 起動シークエンス開始…',
   '  > MELCHIOR-1  [科学者人格] ………… ONLINE',
   '  > BALTHASAR-2 [母親人格]   ………… ONLINE',
   '  > CASPAR-3    [女人格]     ………… ONLINE',
@@ -324,8 +329,139 @@ function nextCaseNumber() {
   return String(n).padStart(4, '0');
 }
 
+/* ═══════════════════════ 決議履歴（永続化・出力・再生） ═══════════════════════ */
+const HISTORY_KEY = 'magi-history-v1';
+
+function loadHistory() {
+  try { return JSON.parse(localStorage.getItem(HISTORY_KEY)) || []; } catch { return []; }
+}
+
+function saveHistoryRecord(rec) {
+  const h = loadHistory();
+  h.unshift(rec);
+  h.splice(50); // 最大50件
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(h)); } catch { /* quota超過時は諦める */ }
+  renderHistoryList();
+}
+
+function renderHistoryList() {
+  const el = $('#history-list');
+  const h = loadHistory();
+  if (!h.length) {
+    el.innerHTML = '<div class="hist-empty">履歴なし — 最初の議案を提出せよ。</div>';
+    return;
+  }
+  el.innerHTML = '';
+  for (const rec of h) {
+    const item = document.createElement('div');
+    item.className = 'hist-item';
+    item.innerHTML = `
+      <span class="hist-no">No.${rec.no}</span>
+      <span class="hist-verdict ${rec.verdict.passed ? 'approve' : 'reject'}">${rec.verdict.passed ? '可決' : '否決'}</span>
+      <span class="hist-query">${escapeHtml(rec.query)}</span>`;
+    item.addEventListener('click', () => showHistoryRecord(rec));
+    el.appendChild(item);
+  }
+}
+
+function showHistoryRecord(rec) {
+  const el = $('#log');
+  el.innerHTML = '';
+  log(`── 履歴再生 決議番号 No.${rec.no}（${rec.time}） ──`, 'log-dim');
+  log(`議案：「${escapeHtml(rec.query)}」`);
+  rec.rounds.forEach((round, i) => {
+    if (rec.rounds.length > 1) log(`── 第${i + 1}ラウンド ──`, 'log-dim');
+    for (const node of NODES) {
+      const v = round[node.id];
+      if (!v) continue;
+      log(`  <span class="log-node">${node.name}</span> ── ${escapeHtml(v.vote)}（確信度 ${v.confidence}%）`);
+      log(`    └ ${escapeHtml(v.reason)}`, 'log-dim');
+    }
+  });
+  const t = rec.verdict;
+  log(`多数決：${t.passed ? '可決' : '否決'}（賛成 ${t.approve} / 反対 ${t.reject} / 保留 ${t.hold}）`, t.passed ? '' : 'log-warn');
+  $('#query-input').value = rec.query;
+  AudioSys.key();
+}
+
+function exportHistory() {
+  const h = loadHistory();
+  if (!h.length) { log('履歴なし — 出力対象がありません。', 'log-warn'); return; }
+  const lines = [
+    '═══════════════════════════════════════════',
+    '  MAGI SYSTEM — 議事録アーカイブ',
+    `  出力日時: ${new Date().toLocaleString('ja-JP')}`,
+    '═══════════════════════════════════════════',
+    '',
+  ];
+  for (const rec of [...h].reverse()) {
+    lines.push(`決議番号 No.${rec.no}  ${rec.time}`);
+    lines.push(`議案: 「${rec.query}」`);
+    rec.rounds.forEach((round, i) => {
+      if (rec.rounds.length > 1) lines.push(`  ── 第${i + 1}ラウンド ──`);
+      for (const node of NODES) {
+        const v = round[node.id];
+        if (v) lines.push(`  [${node.name}] ${v.vote} (${v.confidence}%) — ${v.reason}`);
+      }
+    });
+    const t = rec.verdict;
+    lines.push(`多数決: ${t.passed ? '可決' : '否決'}（賛${t.approve} 否${t.reject} 保${t.hold}）`);
+    lines.push('───────────────────────────────────────────');
+  }
+  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `magi-minutes-${Date.now()}.txt`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  log('議事録アーカイブを出力しました。');
+  AudioSys.chime(659);
+}
+
+/* ═══════════════════════ 音声 ON/OFF ═══════════════════════ */
+function updateAudioBtn() {
+  const b = $('#btn-audio');
+  b.textContent = AudioSys.muted ? '音声 OFF' : '音声 ON';
+  b.classList.toggle('off', AudioSys.muted);
+}
+function toggleAudio() {
+  AudioSys.muted = !AudioSys.muted;
+  localStorage.setItem('magi-audio-muted', AudioSys.muted ? '1' : '0');
+  updateAudioBtn();
+  if (!AudioSys.muted) { AudioSys.init(); AudioSys.key(); }
+}
+
+/* ═══════════════════════ 接続ステータス表示・自動検出 ═══════════════════════ */
+function updateLinkStatus(cfg, configured = null) {
+  const el = $('#link-status');
+  if (cfg.mode === 'proxy') el.textContent = `NEURAL LINK ${configured ?? 0}/3`;
+  else if (cfg.mode === 'direct') {
+    const n = NODES.filter(nd => cfg.nodes[nd.id]?.baseUrl && cfg.nodes[nd.id]?.model).length;
+    el.textContent = `DIRECT LINK ${n}/3`;
+  } else el.textContent = 'DEMO MODE';
+}
+
+async function refreshLinkStatus() {
+  const cfg = loadConfig();
+  let configured = 0;
+  try {
+    const res = await fetch('/api/health');
+    const data = await res.json();
+    configured = (data.configured || []).length;
+  } catch { configured = 0; }
+  // ユーザー未設定の初期状態かつサーバに設定済ノードがあれば自動でプロキシ化
+  if (cfg.mode === 'mock' && !localStorage.getItem('magi-config-v1') && configured > 0) {
+    cfg.mode = 'proxy';
+    saveConfig(cfg);
+    log(`サーバ側に ${configured}/3 ノード設定を検出 — 自動的にプロキシモードへ切替。`);
+  }
+  const cur = loadConfig();
+  updateLinkStatus(cur, cur.mode === 'proxy' ? configured : null);
+}
+
 /* ═══════════════════════ 合議フロー ═══════════════════════ */
 let deliberating = false;
+const MAX_ROUNDS = 3;
 
 function resetNode(nodeId) {
   stopStream(nodeId);
@@ -347,6 +483,53 @@ function resetNode(nodeId) {
 
 let voteCount = 0;
 const lastResults = {}; // nodeId → 最新の投票結果（単機ビュー用）
+
+function tallyText(results) {
+  let approve = 0, reject = 0, hold = 0;
+  for (const node of NODES) {
+    const cls = classifyVote(results[node.id]?.vote);
+    if (cls === 'approve') approve++;
+    else if (cls === 'reject') reject++;
+    else hold++;
+  }
+  return { approve, reject, hold, text: `賛${approve} − 否${reject} − 保${hold}` };
+}
+
+/* 賛否が分かれているか（再審議トリガー） */
+function isSplitDecision(results) {
+  const cls = NODES.map(n => classifyVote(results[n.id]?.vote));
+  return cls.includes('approve') && cls.includes('reject');
+}
+
+/* 再審議ラウンド開始時に各機を再武装 */
+function rearmRound() {
+  voteCount = 0;
+  for (const node of NODES) {
+    const el = $(`#node-${node.id}`);
+    el.className = 'node slim active';
+    setSegBar(`conf-${node.id}`, 0);
+    $(`#confval-${node.id}`).textContent = '--%';
+    startStream(node.id);
+    const g = $(`#topo-${node.id}`);
+    g.classList.remove('vote-approve', 'vote-reject', 'vote-hold');
+    g.classList.add('active');
+    const vt = g.querySelector('.t-vote');
+    vt.textContent = '再審';
+    vt.setAttribute('class', 't-vote');
+    vt.style.fontSize = '';
+    g.querySelector('.t-conf').textContent = '--%';
+  }
+  $('#topology-svg').classList.add('topology-active');
+  document.querySelectorAll('.topo-link').forEach(l => l.classList.add('flow'));
+  $('#topo-packets').classList.remove('hidden');
+  const core = $('#topo-core');
+  core.classList.remove('vote-approve', 'vote-reject');
+  core.classList.add('thinking');
+  const st = core.querySelector('.t-core-status');
+  st.setAttribute('class', 't-core-status');
+  st.textContent = '再審中';
+  core.querySelector('.t-core-tally').textContent = '';
+}
 
 function revealVote(nodeId, result) {
   const node = NODES.find(n => n.id === nodeId);
@@ -383,18 +566,46 @@ function revealVote(nodeId, result) {
   log(`  └ ${result.reason}`, result.error ? 'log-warn' : 'log-dim');
 }
 
-function showVerdict(query, results) {
-  let approve = 0, reject = 0, hold = 0;
-  const tallyParts = [];
-  for (const node of NODES) {
-    const r = results[node.id];
-    const cls = classifyVote(r?.vote);
-    if (cls === 'approve') approve++;
-    else if (cls === 'reject') reject++;
-    else hold++;
-    tallyParts.push(`${node.name} ${r?.vote ?? '—'}`);
-  }
+/* ═══════════════════════ 結果共有カード ═══════════════════════ */
+let currentShareCard = '';
+
+function buildShareCard(query, meta, results, v) {
+  const lines = [
+    `【MAGI SYSTEM 議事録】決議番号 No.${meta.caseNo ?? '----'}`,
+    `議案：「${query}」`,
+    ...NODES.map(n => {
+      const r = results[n.id];
+      return `${n.name}（${n.persona}）: ${r?.vote ?? '—'} 確信度${r?.confidence ?? 0}% — ${r?.reason ?? ''}`;
+    }),
+    `多数決：${v.passed ? '可決' : '否決'}（賛${v.approve} − 否${v.reject} − 保${v.hold}）${(meta.rounds?.length ?? 1) > 1 ? ` ／ 再審議×${meta.rounds.length - 1}` : ''}`,
+    location.origin + '/?q=' + encodeURIComponent(query),
+  ];
+  return lines.join('\n');
+}
+
+function showVerdict(query, results, meta = {}) {
+  const { approve, reject, hold, text } = tallyText(results);
+  const tallyParts = NODES.map(n => `${n.name} ${results[n.id]?.vote ?? '—'}`);
   const passed = approve > reject;
+
+  // 履歴保存
+  if (meta.caseNo) {
+    saveHistoryRecord({
+      no: meta.caseNo,
+      time: new Date().toLocaleString('ja-JP'),
+      query,
+      mode: meta.mode || 'mock',
+      rounds: (meta.rounds || [results]).map(r => Object.fromEntries(
+        NODES.map(n => [n.id, {
+          vote: r[n.id]?.vote ?? '—',
+          confidence: r[n.id]?.confidence ?? 0,
+          reason: r[n.id]?.reason ?? '',
+        }])
+      )),
+      verdict: { passed, approve, reject, hold },
+    });
+  }
+  currentShareCard = buildShareCard(query, meta, results, { passed, approve, reject, hold });
 
   // 中央コアに多数決を刻印
   const core = $('#topo-core');
@@ -440,7 +651,7 @@ async function startDeliberation() {
   $('#case-status').textContent = '審議中 DELIBERATING';
 
   log(`決議番号 No.${caseNo} ── 議案受理`);
-  log(`議案：「${query}」`);
+  log(`議案：「${escapeHtml(query)}」`);
   log('三賢者による審議を開始……');
 
   const cfg = loadConfig();
@@ -448,7 +659,7 @@ async function startDeliberation() {
   else if (cfg.mode === 'proxy') log('（プロキシモード：server.mjs 経由で実LLMに接続）', 'log-dim');
   else log('（直接モード：ブラウザから各LLM APIに接続）', 'log-dim');
 
-  // ノードを「審議中」状態へ（スリムパネル＋トポロジー両方）
+  // 第1ラウンドへ武装
   voteCount = 0;
   for (const node of NODES) {
     $(`#node-${node.id}`).classList.add('active');
@@ -464,21 +675,34 @@ async function startDeliberation() {
   core.querySelector('.t-core-status').textContent = '審議中';
   AudioSys.beep(660, 0.12, 'sine', 0.05);
 
+  const rounds = [];
   try {
-    const results = await deliberate(query, cfg, (nodeId, result) => {
-      // 投票は到着順ではなく MAGI-01→02→03 の順で劇的に開示するため
-      // ここでは保持のみ（下で順次 reveal）
-      result._arrived = true;
-    });
+    for (let round = 1; round <= MAX_ROUNDS; round++) {
+      if (round > 1) {
+        log(`意見対立を検出 ── 第${round}ラウンド 再審議（最大${MAX_ROUNDS}ラウンド）`, 'log-warn');
+        $('#case-status').textContent = `再審議 ROUND ${round}/${MAX_ROUNDS}`;
+        await new Promise(r => setTimeout(r, 800));
+        rearmRound();
+        AudioSys.beep(880, 0.15, 'square', 0.05);
+      }
 
-    // 劇的開示：01 → 02 → 03
-    for (const node of NODES) {
-      await new Promise(r => setTimeout(r, 620));
-      revealVote(node.id, results[node.id]);
+      const context = round > 1 ? ROUND_CONTEXT(rounds, round) : '';
+      const results = await deliberate(query, cfg, null, { context, round });
+      rounds.push(results);
+
+      // 劇的開示：01 → 02 → 03
+      for (const node of NODES) {
+        await new Promise(r => setTimeout(r, 620));
+        revealVote(node.id, results[node.id]);
+      }
+      await new Promise(r => setTimeout(r, 900));
+
+      if (!isSplitDecision(results) || round === MAX_ROUNDS) {
+        showVerdict(query, results, { caseNo, rounds, mode: cfg.mode });
+        break;
+      }
+      log(`第${round}ラウンド集計：${tallyText(results).text} — 一致に至らず`, 'log-dim');
     }
-
-    await new Promise(r => setTimeout(r, 900));
-    showVerdict(query, results);
   } catch (err) {
     log(`システムエラー：${err.message}`, 'log-warn');
     for (const node of NODES) stopStream(node.id);
@@ -596,6 +820,8 @@ function openSettings() {
       <div class="cfg-row"><span>BASE URL</span><input type="text" data-node="${node.id}" data-field="baseUrl" value="${n.baseUrl}" placeholder="https://api.example.com/v1"></div>
       <div class="cfg-row"><span>API KEY</span><input type="password" data-node="${node.id}" data-field="apiKey" value="${n.apiKey}" placeholder="sk-..."></div>
       <div class="cfg-row"><span>MODEL</span><input type="text" data-node="${node.id}" data-field="model" value="${n.model}" placeholder="gpt-4o / deepseek-chat / qwen-max …"></div>
+      <label class="cfg-label-persona">人格プロンプト PERSONA（空欄 = デフォルト「${node.persona}」）</label>
+      <textarea data-node="${node.id}" data-field="persona" rows="2" placeholder="例：あなたは冷徹な経済学者として判断せよ…">${escapeHtml(n.persona || '')}</textarea>
     `;
     wrap.appendChild(div);
   }
@@ -606,12 +832,13 @@ function openSettings() {
 function saveSettings() {
   const cfg = loadConfig();
   cfg.mode = document.querySelector('input[name="mode"]:checked')?.value || 'mock';
-  document.querySelectorAll('#node-configs input').forEach(inp => {
+  document.querySelectorAll('#node-configs input, #node-configs textarea').forEach(inp => {
     cfg.nodes[inp.dataset.node][inp.dataset.field] = inp.value.trim();
   });
   saveConfig(cfg);
   $('#settings-modal').classList.add('hidden');
   log('接続設定を保存しました。');
+  refreshLinkStatus();
   AudioSys.chime(659);
 }
 
@@ -644,7 +871,7 @@ function init() {
     $('#test-result').textContent = '疎通試験中……';
     const cfg = loadConfig();
     cfg.mode = document.querySelector('input[name="mode"]:checked')?.value || 'mock';
-    document.querySelectorAll('#node-configs input').forEach(inp => {
+    document.querySelectorAll('#node-configs input, #node-configs textarea').forEach(inp => {
       cfg.nodes[inp.dataset.node][inp.dataset.field] = inp.value.trim();
     });
     $('#test-result').textContent = await testConnection(cfg);
@@ -658,6 +885,32 @@ function init() {
   });
 
   $('#verdict-overlay').addEventListener('click', () => $('#verdict-overlay').classList.add('hidden'));
+  $('#btn-share').addEventListener('click', async (e) => {
+    e.stopPropagation();
+    if (!currentShareCard) return;
+    const b = $('#btn-share');
+    try {
+      await navigator.clipboard.writeText(currentShareCard);
+      b.textContent = 'コピー完了 ✓';
+      setTimeout(() => { b.textContent = '結果共有 COPY'; }, 1600);
+    } catch {
+      log('クリップボードへのコピーに失敗しました。', 'log-warn');
+    }
+    AudioSys.key();
+  });
+
+  // 履歴・出力・音声
+  $('#btn-history').addEventListener('click', () => {
+    $('#history-list').classList.toggle('hidden');
+    renderHistoryList();
+    AudioSys.key();
+  });
+  $('#btn-export').addEventListener('click', exportHistory);
+  $('#btn-audio').addEventListener('click', toggleAudio);
+
+  // URL ?q= で議案を持ち込み（共有リンク）
+  const q = new URLSearchParams(location.search).get('q');
+  if (q) $('#query-input').value = q;
 
   // 単機ビュー：トポロジー六角形／スリムパネルのクリックで開く
   $('#topology-svg').addEventListener('click', (e) => {
@@ -673,8 +926,22 @@ function init() {
     if (e.target.id === 'unit-overlay') closeUnit();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('#unit-overlay').classList.contains('hidden')) closeUnit();
+    // 起動画面：Enter で進行（クリックと同等）
+    if (e.key === 'Enter' && !$('#boot-screen').classList.contains('hidden')) {
+      e.preventDefault();
+      $('#boot-screen').click();
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (!$('#unit-overlay').classList.contains('hidden')) closeUnit();
+      else if (!$('#settings-modal').classList.contains('hidden')) $('#settings-modal').classList.add('hidden');
+      else if (!$('#verdict-overlay').classList.contains('hidden')) $('#verdict-overlay').classList.add('hidden');
+    }
   });
+
+  updateAudioBtn();
+  renderHistoryList();
+  refreshLinkStatus();
 
   log('MAGI SYSTEM 待機中 — 議案の入力を待っています。');
 }

@@ -43,10 +43,12 @@
       </div>
     </div>
     <div class="topbar-right mono">
-      <button id="btn-settings" class="magi-btn magi-btn-dim topbar-settings serif">接続設定</button>
+      <button id="btn-audio" class="topbar-btn mono">音声 ON</button>
+      <button id="btn-settings" class="topbar-btn serif">接続設定</button>
       <div class="topbar-meta">
         <div class="topbar-status">
           <span class="led led-green"></span><span id="sys-status">SYSTEM NORMAL</span>
+          <span id="link-status" class="link-status mono">DEMO MODE</span>
         </div>
         <div class="topbar-clock"><span id="clock">--:--:--</span><span class="clock-label"> TOKYO-3</span></div>
       </div>
@@ -99,15 +101,20 @@
       <div class="panel-head">
         <span class="panel-title serif">議事録</span>
         <span class="panel-title-en mono">DELIBERATION LOG</span>
+        <span class="log-tools">
+          <button id="btn-history" class="log-tool mono">履歴</button>
+          <button id="btn-export" class="log-tool mono">出力</button>
+        </span>
         <span class="log-cursor mono" id="log-cursor">▊</span>
       </div>
+      <div id="history-list" class="mono hidden"></div>
       <div id="log" class="mono"></div>
     </section>
   </main>
 
   <footer class="mono">
     <span class="motto">God's in his heaven. All's right with the world.</span>
-    <span class="footer-right">MAGI SYSTEM v2.5 — CASPAR/BALTHASAR/MELCHIOR</span>
+    <span class="footer-right">MAGI SYSTEM v3.0 — CASPAR/BALTHASAR/MELCHIOR</span>
   </footer>
 </div>
 
@@ -119,6 +126,7 @@
     <div id="verdict-kanji" class="serif">可決</div>
     <div id="verdict-en" class="mono">APPROVED</div>
     <div id="verdict-tally" class="mono"></div>
+    <button id="btn-share" class="magi-btn magi-btn-dim mono verdict-share">結果共有 COPY</button>
   </div>
 </div>
 
@@ -151,7 +159,7 @@
       </div>
       <div id="node-configs"></div>
       <div class="field-hint">
-        OpenAI 互換 API（/v1/chat/completions）を想定。PROXY モードでは鍵は server.mjs の環境変数から読み込まれ、ブラウザには一切露出しません。
+        OpenAI 互換 API（/v1/chat/completions）を想定。PROXY モードでは鍵は server.mjs の環境変数から読み込まれ、ブラウザには一切露出しません。人格プロンプトを空欄にすると各機デフォルトの人格（科学者／母親／女）が使われます。
       </div>
       <div class="modal-actions">
         <button id="btn-test-conn" class="magi-btn magi-btn-dim mono">疎通試験 TEST</button>
