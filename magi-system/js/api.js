@@ -13,9 +13,9 @@ const LS_KEY = 'magi-config-v1';
 const DEFAULT_CONFIG = {
   mode: 'mock',
   nodes: {
-    melchior:  { baseUrl: '', apiKey: '', model: '' },
-    balthasar: { baseUrl: '', apiKey: '', model: '' },
-    caspar:    { baseUrl: '', apiKey: '', model: '' },
+    melchior:  { baseUrl: '', apiKey: '', model: '', persona: '' },
+    balthasar: { baseUrl: '', apiKey: '', model: '', persona: '' },
+    caspar:    { baseUrl: '', apiKey: '', model: '', persona: '' },
   },
 };
 
@@ -49,7 +49,7 @@ function parseVoteResponse(text) {
 }
 
 /* ── OpenAI 互換 chat/completions 呼出 ──────────────── */
-async function callOpenAICompatible({ baseUrl, apiKey, model }, nodeId, query, timeoutMs = 60000) {
+async function callOpenAICompatible({ baseUrl, apiKey, model, persona }, nodeId, query, timeoutMs = 60000, context = '') {
   const url = baseUrl.replace(/\/+$/, '') + '/chat/completions';
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -65,8 +65,8 @@ async function callOpenAICompatible({ baseUrl, apiKey, model }, nodeId, query, t
         model,
         temperature: 0.7,
         messages: [
-          { role: 'system', content: PERSONA_PROMPTS[nodeId] },
-          { role: 'user',   content: USER_PROMPT(query) },
+          { role: 'system', content: persona || PERSONA_PROMPTS[nodeId] },
+          { role: 'user',   content: USER_PROMPT(query, context) },
         ],
       }),
     });
@@ -80,10 +80,10 @@ async function callOpenAICompatible({ baseUrl, apiKey, model }, nodeId, query, t
 }
 
 /* ── デモモード：擬似審議 ───────────────────────────── */
-function mockVote(nodeId, query) {
-  // クエリとノードから簡易ハッシュ → 再現性のある疑似乱数
+function mockVote(nodeId, query, round = 1) {
+  // クエリ・ラウンド・ノードから簡易ハッシュ → 再現性のある疑似乱数
   let h = 2166136261;
-  const s = nodeId + '::' + query;
+  const s = nodeId + '::' + round + '::' + query;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   const rnd = ((h >>> 0) % 1000) / 1000;
 
@@ -105,9 +105,10 @@ function mockVote(nodeId, query) {
    query   : 議案テキスト
    cfg     : loadConfig() の結果
    onNode  : (nodeId, result) => void  完了したノードから順に通知
+   opts    : { context: 再審議文脈, round: ラウンド番号（モック種に使用） }
    戻り値  : Promise<results: { nodeId: {vote,confidence,reason,error?} }>
    ═══════════════════════════════════════════════════ */
-export async function deliberate(query, cfg, onNode) {
+export async function deliberate(query, cfg, onNode, { context = '', round = 1 } = {}) {
   const results = {};
 
   const tasks = NODES.map((node) => (async () => {
@@ -116,11 +117,11 @@ export async function deliberate(query, cfg, onNode) {
       if (cfg.mode === 'mock') {
         // デモ用に思考時間を演出（1.2〜3.0s）
         await new Promise(r => setTimeout(r, 1200 + Math.random() * 1800));
-        out = mockVote(node.id, query);
+        out = mockVote(node.id, query, round);
       } else if (cfg.mode === 'direct') {
         const ncfg = cfg.nodes[node.id];
         if (!ncfg?.baseUrl || !ncfg?.model) throw new Error('ノード未設定');
-        out = await callOpenAICompatible(ncfg, node.id, query);
+        out = await callOpenAICompatible(ncfg, node.id, query, 60000, context);
       } else if (cfg.mode === 'proxy') {
         // proxy モードはサーバが一括応答。ここでは個別呼出しない。
         return;
@@ -136,10 +137,15 @@ export async function deliberate(query, cfg, onNode) {
 
   // proxy: サーバが三賢者分をまとめて返す
   if (cfg.mode === 'proxy') {
+    const personas = {};
+    for (const node of NODES) {
+      const p = cfg.nodes[node.id]?.persona;
+      if (p) personas[node.id] = p;
+    }
     const res = await fetch('/api/deliberate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query }),
+      body: JSON.stringify({ query, context, personas }),
     });
     if (!res.ok) throw new Error(`proxy HTTP ${res.status}`);
     const data = await res.json();

@@ -53,7 +53,7 @@ function configuredNodes() {
 }
 
 /* ── OpenAI 互換呼出 ─────────────────────────────────── */
-async function callNode(cfg, query) {
+async function callNode(cfg, query, context = '', persona = '') {
   const url = cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions';
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 60000);
@@ -69,8 +69,8 @@ async function callNode(cfg, query) {
         model: cfg.model,
         temperature: 0.7,
         messages: [
-          { role: 'system', content: PERSONA_PROMPTS[cfg.nodeId] },
-          { role: 'user',   content: USER_PROMPT(query) },
+          { role: 'system', content: persona || PERSONA_PROMPTS[cfg.nodeId] },
+          { role: 'user',   content: USER_PROMPT(query, context) },
         ],
       }),
     });
@@ -113,16 +113,18 @@ const server = http.createServer(async (req, res) => {
   // API: 三賢者合議（三ノード並列 → 一括応答）
   if (pathname === '/api/deliberate' && req.method === 'POST') {
     try {
-      const { query } = await readBody(req);
+      const { query, context = '', personas = {} } = await readBody(req);
       if (!query || typeof query !== 'string') throw new Error('query required');
+      const ctx = String(context || '').slice(0, 4000);
 
       const entries = await Promise.all(NODES.map(async (node, i) => {
         const cfg = nodeConfig(node.id, i);
         if (!cfg.baseUrl || !cfg.model) {
           return [node.id, { vote: '保留', confidence: 0, reason: 'サーバ側でノード未設定', error: 'not configured' }];
         }
+        const persona = typeof personas?.[node.id] === 'string' ? personas[node.id].slice(0, 4000) : '';
         try {
-          return [node.id, await callNode(cfg, query)];
+          return [node.id, await callNode(cfg, query, ctx, persona)];
         } catch (e) {
           return [node.id, { vote: '保留', confidence: 0, reason: '応答エラー', error: String(e.message || e) }];
         }
